@@ -3,13 +3,13 @@ using System.IO;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
-[assembly:System.Reflection.AssemblyVersion("0.0.1.0")]
+[assembly:System.Reflection.AssemblyVersion("0.0.2.0")]
 class Pulse : Form {
     readonly WebView2 web = new WebView2();
     readonly bool test;
     Pulse(bool check) {
         test=check;
-        Text="Пульс · 0.0.1";
+        Text="Пульс · 0.0.2";
         Width=1320; Height=940; MinimumSize=new System.Drawing.Size(400,540);
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         if(test){Opacity=0; ShowInTaskbar=false;}
@@ -27,8 +27,14 @@ class Pulse : Form {
             core.SetVirtualHostNameToFolderMapping("pulse.example",Path.Combine(Application.StartupPath,"web"),CoreWebView2HostResourceAccessKind.DenyCors);
             core.NavigationStarting+=(s,e)=>{if(!e.Uri.StartsWith("https://pulse.example/"))e.Cancel=true;};
             core.NewWindowRequested+=(s,e)=>{e.Handled=true;};
+            var calendar=new CalendarClient(folder);
+            core.WebMessageReceived+=async(s,e)=>{
+                if(e.Source!="https://pulse.example/index.html")return;
+                var reply=await calendar.Handle(e.WebMessageAsJson);
+                if(reply!=null&&!web.IsDisposed)core.PostWebMessageAsJson(reply);
+            };
             if(test) core.NavigationCompleted+=async(s,e)=>{
-                var ok=await core.ExecuteScriptAsync("!!document.querySelector('.ring') && !!localStorage.getItem('ritm-week-v1')");
+                var ok=await core.ExecuteScriptAsync("!!document.querySelector('.ring') && !!document.querySelector('[data-act=\"view:calendar\"]') && !!localStorage.getItem('ritm-week-v1')");
                 Environment.ExitCode=ok=="true"?0:2;
                 Close();
             };
@@ -40,8 +46,12 @@ class Pulse : Form {
         }
     }
     [STAThread] static void Main(string[] args){
+        System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         Application.Run(new Pulse(args.Length>0 && args[0]=="--test"));
     }
 }
+
+
+
 
