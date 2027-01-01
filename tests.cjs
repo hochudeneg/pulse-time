@@ -30,6 +30,7 @@ const assert=require('node:assert/strict');
   await click('download');
   const file=await (await download).path();
   await click('close');
+ await click('view:tasks');
   await click('edit:'+id);
   await click('del:'+id);
   assert.equal(await page.evaluate(()=>db.tasks.length),0);
