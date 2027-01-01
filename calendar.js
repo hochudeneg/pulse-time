@@ -22,12 +22,6 @@ if(window.chrome?.webview){
      loaded=r.week;items=r.items;
      last=new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});
    }
-   if(r.event){
-     let t=task(r.task);
-     if(t){t.googleId=r.event.id;t.googleTag=r.event.etag;save()}
-     toast('Событие сохранено в Google');
-     return send('list');
-   }
    if(error)toast(error,true);
    if(connected&&!error&&loaded!==current())return send('list');
    render();
@@ -38,7 +32,7 @@ if(window.chrome?.webview){
  }
  function eventRow(e){
    let t=linked(e),i=items.indexOf(e);
-   return '<article class="meeting"><div class="task"><strong>'+esc(e.name||'Без названия')+'</strong><small>'+fmt(e.start.slice(0,10))+' · '+slot(e)+(e.edit?'':' · Только просмотр')+'</small></div><div class="tools">'+
+   return '<article class="meeting"><div class="task"><strong>'+esc(e.name||'Без названия')+'</strong><small>'+fmt(e.start.slice(0,10))+' · '+slot(e)+'</small></div><div class="tools">'+
    (t?btn('gc-edit:'+i,'Задача','edit','soft')+(t.googleTag!==e.etag?btn('gc-pull:'+i,'Принять изменения','','soft'):''):btn('gc-pull:'+i,'В задачи','plus','soft'))+
    btn('gc-play:'+i,'','play','round','Таймер события')+'</div></article>'
  }
@@ -58,20 +52,13 @@ if(window.chrome?.webview){
  }
  function schedule(){
    if(!connected)return card('Google Календарь',btn('gc-login',busy?'Ожидание…':'Подключить','plus','primary'),
-     '<p>События основного календаря появятся здесь. Время учитывается по таймеру или вручную.</p><p>1. Выбери JSON клиента Google для компьютера (Desktop app).<br>2. Войди в Google в браузере и подтверди доступ.<br>3. Вернись в «Пульс».</p><small>Google даёт доступ к событиям принадлежащих тебе календарей. Приложение обращается только к основному. Каждую отправку нужно подтвердить.</small>'+(error?'<p>'+esc(error)+'</p>':''));
+     '<p>События основного календаря появятся здесь. Время учитывается по таймеру или вручную.</p><p>1. Выбери JSON клиента Google для компьютера (Desktop app).<br>2. Войди в Google в браузере и подтверди доступ.<br>3. Вернись в «Пульс».</p><small>Только просмотр событий своих календарей. Пульс читает основной календарь. Изменения задач остаются на компьютере.</small>'+(error?'<p>'+esc(error)+'</p>':''));
    let weekItems=loaded===current()?items:[];
-   let pending=db.tasks.filter(t=>week(day).includes(t.date)&&t.start&&t.plan&&!t.done).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
-   let list=pending.map(t=>{
-     let e=weekItems.find(x=>x.id===t.googleId);
-     let locked=t.googleId&&(!e||!e.edit||t.googleTag!==e.etag);
-     return '<article><div class="task">'+esc(t.name)+'<small>'+fmt(t.date)+' · '+esc(t.start)+' · '+dur(t.plan*60)+'</small></div>'+(locked?'<small>Проверь оригинал</small>':btn('gc-push:'+t.id,e?'Обновить':'В Google','','soft'))+'</article>'
-   }).join('');
-   return card('Основной календарь',btn('gc-logout','Отключить','','soft'),
+   return card('Основной календарь · только чтение',btn('gc-logout','Отключить','','soft'),
       '<div class="row"><small>'+(busy?'Обновление…':error?esc(error):'Обновлено в '+last+' · каждые 5 минут')+'</small>'+btn('gc-refresh','Обновить','','soft')+'</div>'+
       (loaded===current()?free():'')+
       '<div class="datebar">'+week(day).map((d,i)=>btn('gc-date:'+d,days[i]+' '+Number(d.slice(8)),'',day===d?'picked':'')).join('')+'</div><p>События недели · местное время</p>'+
-      (weekItems.map(eventRow).join('')||'<p>Список пока пуст</p>'))+
-      '<br>'+card('Отправить из Пульса','', '<p>Выбери задачу с датой, временем и длительностью. В Google уйдут только название и интервал. Встречи с гостями, серии и события на весь день доступны для просмотра. Удаление задачи не удаляет событие.</p>'+(list||'<small>Нет запланированных задач</small>'));
+      (weekItems.map(eventRow).join('')||'<p>Список пока пуст</p>'));
  }
  function pull(e,play){
    let t=linked(e);
@@ -93,10 +80,6 @@ if(window.chrome?.webview){
    if(key==='gc-login')send('login');
    if(key==='gc-refresh')send('list');
    if(key==='gc-logout'&&confirm('Удалить локальный ключ и разорвать связи? Задачи и события сохранятся. Доступ можно отозвать в аккаунте Google.'))send('disconnect');
-   if(key==='gc-push'){
-     let t=task(id);
-     send('write',{task:id,id:t.googleId||'',etag:t.googleTag||'',name:t.name,start:t.date+'T'+t.start,plan:t.plan})
-   }
  });
  render=function(){
    originalRender();

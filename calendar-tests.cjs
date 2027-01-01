@@ -23,15 +23,16 @@ const {pathToFileURL}=require('node:url');
  await click('view:calendar');
  await click('gc-login');
  await p.evaluate(()=>{
-   window.eventData={id:'evt',name:'Встреча <b>проверка</b>',start:day+'T11:00',end:day+'T12:00',edit:true,etag:'123'};
+   window.eventData={id:'evt',name:'Встреча <b>проверка</b>',start:day+'T11:00',end:day+'T12:00',etag:'123'};
    receive({data:{action:'login',connected:true,week:week(day)[0],items:[eventData]}})
  });
  await click('gc-pull:0');
  await p.evaluate(()=>receive({data:{action:'list',connected:true,week:week(day)[0],items:[{...eventData,etag:'234'}]}}));
  await click('gc-pull:0');
  assert.deepEqual(await p.evaluate(()=>[db.tasks.length,db.tasks[0].plan,db.logs.length,calls.filter(x=>x.action==='write').length]),[1,60,0,0]);
- await click('gc-push:'+await p.evaluate(()=>db.tasks[0].id));
- assert.equal(await p.evaluate(()=>calls.at(-1).etag),'234');
+ assert.equal(await p.locator('[data-act^="gc-push"]').count(),0);
+ assert.equal(await p.evaluate(()=>db.tasks[0].googleTag),'234');
+ assert.deepEqual(await p.evaluate(()=>calls.map(x=>x.action)),['status','login']);
  assert.deepEqual(errors,[]);
  console.log('Calendar tests OK');
  }finally{await browser.close()}

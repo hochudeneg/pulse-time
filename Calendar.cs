@@ -22,7 +22,7 @@ sealed class CalendarClient {
     DateTime expires;
     const string api="https://www.googleapis.com/calendar/v3/";
     public CalendarClient(string folder){
-        file=Path.Combine(folder,"google.bin");
+        file=Path.Combine(folder,"google-readonly.bin");
         if(File.Exists(file))try{
             account=Read(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file),null,DataProtectionScope.CurrentUser)));
         }catch{account=new Map();}
@@ -81,20 +81,19 @@ sealed class CalendarClient {
             }
         }finally{listener.Stop();}
         var result=await Exchange(new Dictionary<string,string>{{"client_id",id},{"client_secret",secret},{"code",code},{"redirect_uri",redirect},{"grant_type","authorization_code"},{"code_verifier",verifier}});
+        if(Get(result,"scope")!=scopes)throw new ApplicationException("Google не подтвердил режим только для чтения. Проверь разрешения.");
         if(Get(result,"refresh_token")=="")throw new ApplicationException("Google не выдал постоянный доступ. Повтори вход.");
         account=new Map{{"id",id},{"secret",secret},{"refresh",result["refresh_token"]}};
         Access(result);Store();
     }
-    const string scopes="https://www.googleapis.com/auth/calendar.events.owned";
+    const string scopes="https://www.googleapis.com/auth/calendar.events.owned.readonly";
     const string route="calendars/primary/events";
-    async Task<Map> Request(string url,string method="GET",Map body=null,string etag=null){
+    async Task<Map> Request(string url){
         if(String.IsNullOrEmpty(token)||expires<=DateTime.UtcNow){
             Access(await Exchange(new Dictionary<string,string>{{"client_id",Get(account,"id")},{"client_secret",Get(account,"secret")},{"grant_type","refresh_token"},{"refresh_token",Get(account,"refresh")}}));
         }
-        using(var req=new HttpRequestMessage(new HttpMethod(method),api+url)){
+        using(var req=new HttpRequestMessage(HttpMethod.Get,api+url)){
             req.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
-            if(etag!=null)req.Headers.Add("If-Match",etag);
-            if(body!=null)req.Content=new StringContent(json.Serialize(body),Encoding.UTF8,"application/json");
             using(var res=await http.SendAsync(req)){
                 if(res.StatusCode==HttpStatusCode.PreconditionFailed)throw new ApplicationException("Событие уже изменилось. Обнови календарь и проверь данные.");
                 if(!res.IsSuccessStatusCode)throw new ApplicationException("Google Calendar · "+(int)res.StatusCode+". Проверь разрешения, подключение и доступ к событию.");
@@ -109,34 +108,18 @@ sealed class CalendarClient {
         return DateTimeOffset.Parse(Get(m,"dateTime"),CultureInfo.InvariantCulture).ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);
     }
     static Map Event(Map m){
-        return new Map{{"id",m["id"]},{"name",Get(m,"summary")},{"start",Local((Map)m["start"])},{"end",Local((Map)m["end"])},{"etag",Get(m,"etag")},{"edit",Get(m,"eventType")=="default"&&!m.ContainsKey("attendees")&&!m.ContainsKey("recurringEventId")&&m.ContainsKey("organizer")&&Get((Map)m["organizer"],"self")=="True"&&((Map)m["start"]).ContainsKey("dateTime")}};
+        return new Map{{"id",m["id"]},{"name",Get(m,"summary")},{"start",Local((Map)m["start"])},{"end",Local((Map)m["end"])},{"etag",Get(m,"etag")}};
     }
     async Task<List<Map>> Week(string day){
         var from=Day(day);
         var list=new List<Map>();
         string page="";
         do{
-            var data=await Request(route+"?singleEvents=true&orderBy=startTime&maxResults=250&timeMin="+E(Stamp(from))+"&timeMax="+E(Stamp(from.AddDays(7)))+"&fields="+E("nextPageToken,items(id,summary,start,end,etag,eventType,attendees(id),recurringEventId,organizer(self))")+"&pageToken="+E(page));
+            var data=await Request(route+"?singleEvents=true&orderBy=startTime&maxResults=250&timeMin="+E(Stamp(from))+"&timeMax="+E(Stamp(from.AddDays(7)))+"&fields="+E("nextPageToken,items(id,summary,start,end,etag)")+(page==""?"":"&pageToken="+E(page)));
             if(data.ContainsKey("items"))foreach(Map item in (object[])data["items"])list.Add(Event(item));
             page=Get(data,"nextPageToken");
         }while(page!="");
         return list;
-    }
-    async Task<Map> Write(Map input){
-        string id=Get(input,"id"),title=Get(input,"name");
-        var from=DateTime.ParseExact(Get(input,"start"),"yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);
-        int minutes=Convert.ToInt32(input["plan"]);
-        if(minutes<1||minutes>1440||String.IsNullOrWhiteSpace(title)||TimeZoneInfo.Local.IsInvalidTime(from))throw new ApplicationException("Укажи название, корректное время и длительность до суток.");
-        string url=route,etag=null;
-        if(id!=""){
-            if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-zA-Z0-9_-]+$"))throw new ApplicationException("Некорректное событие.");
-            url+="/"+E(id);
-            var prior=Event(await Request(url));
-            if(!(bool)prior["edit"]||Get(prior,"etag")!=Get(input,"etag"))throw new ApplicationException("Событие изменилось или доступно только для просмотра. Обнови календарь.");
-            etag=Get(prior,"etag");
-        }
-        if(MessageBox.Show(title+"\n"+from.ToString("dd.MM.yyyy HH:mm")+" · "+minutes+" мин\n\n"+(id==""?"Добавить в основной Google Календарь?":"Изменить событие в основном Google Календаре?"),"Пульс",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return null;
-        return Event(await Request(url,id==""?"POST":"PATCH",new Map{{"summary",title},{"start",new Map{{"dateTime",Stamp(from)}}},{"end",new Map{{"dateTime",Stamp(from.AddMinutes(minutes))}}}},etag));
     }
     bool busy;
     public async Task<string> Handle(string message){
@@ -156,10 +139,6 @@ sealed class CalendarClient {
                 if(action=="list"||action=="login"){
                     output["week"]=input["week"];
                     output["items"]=await Week(Get(input,"week"));
-                }
-                if(action=="write"){
-                    output["task"]=input["task"];
-                    output["event"]=await Write(input);
                 }
             }
         }catch(ApplicationException ex){output["error"]=ex.Message;}
