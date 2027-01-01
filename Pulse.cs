@@ -3,13 +3,13 @@ using System.IO;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
-[assembly:System.Reflection.AssemblyVersion("0.0.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.0.3.0")]
 class Pulse : Form {
     readonly WebView2 web = new WebView2();
     readonly bool test;
     Pulse(bool check) {
         test=check;
-        Text="Пульс · 0.0.2";
+        Text="Пульс · 0.0.3";
         Width=1320; Height=940; MinimumSize=new System.Drawing.Size(400,540);
         Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         if(test){Opacity=0; ShowInTaskbar=false;}

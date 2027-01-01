@@ -1,12 +1,13 @@
 'use strict';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),pad=n=>String(n).padStart(2,'0'),iso=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-'),today=()=>iso(new Date()),date=d=>new Date(d+'T12:00:00'),shift=(d,n)=>{let x=date(d);x.setDate(x.getDate()+n);return iso(x)},fmt=(d,o={day:'numeric',month:'long'})=>date(d).toLocaleDateString('ru',o),sum=a=>a.reduce((x,y)=>x+y,0),uid=()=>crypto.randomUUID(),clock=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(pad).join(':'),dur=s=>s<60&&s>0?s+' с':[s>=3600?Math.floor(s/3600)+' ч':'',Math.floor(s/60)%60||!s?Math.floor(s/60)%60+' мин':''].filter(Boolean).join(' ');
 const initial=[]; // LOCAL_PLAN
-const key='ritm-week-v1',base={tasks:initial,logs:[],timer:null,goals:[40,20,10,5,5,10,10]};
+const key='ritm-week-v1',base={tasks:initial,logs:[],timer:null,goals:[40,20,10,5,5,10,10],profile:{avatar:'',firstName:'',lastName:'',nickname:'',hobbies:''}};
 let db=base,failed=false;
 try{db=JSON.parse(localStorage.getItem(key))||base}catch{failed=true}
+db.profile={...base.profile,...(db.profile||{})};db.tasks=(db.tasks||[]).map(t=>({...t,period:t.period||'day',deadline:t.deadline||'',parentId:t.parentId||''}));
 function save(){try{localStorage.setItem(key,JSON.stringify(db))}catch{failed=true} $('warn').hidden=!failed}
 if(!failed)save();else $('warn').hidden=false;
-let day=today(),view='home',filter='day',mode='',query='',category=-1;
+let day=today(),view='overview',filter='day',taskPeriod='day',analyticsPeriod='day',mode='',query='',category=-1;
 function week(d){let a=shift(d,-((date(d).getDay()+6)%7));return Array.from({length:7},(_,i)=>shift(a,i))}
 const task=id=>db.tasks.find(x=>x.id===id),spent=id=>sum(db.logs.filter(l=>l.id===id).map(l=>l.sec)),percent=(a,b)=>b?Math.round(a/b*100):0;
 function bar(p,c){return '<div class="track"><i style="width:'+Math.min(100,p)+'%;background:'+c+'"></i></div>'}
@@ -16,11 +17,21 @@ const paths={plus:'M12 5v14M5 12h14',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',
 function icon(n){return '<svg width="18" height="18" viewBox="0 0 24 24" fill="'+(['play','stop'].includes(n)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>'}
 function btn(act,label,ic='',cl='',title=''){return '<button type="button" class="'+cl+'" data-act="'+act+'" title="'+esc(title||label)+'" aria-label="'+esc(title||label)+'">'+(ic?icon(ic):'')+label+'</button>'}
 
-const cats=['Работа','Обучение','Спорт','Здоровье','Психическое здоровье','Общение','Отдых'],colors=['#a17aff','#52cbff','#52e5ba','#ffb96a','#ff83b5','#687eff','#e4de75'],days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const cats=['Работа','Обучение','Спорт','Здоровье','Психическое здоровье','Общение','Отдых'],colors=['#a17aff','#52cbff','#52e5ba','#ffb96a','#ff83b5','#687eff','#e4de75'],days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],periods=[['day','День'],['week','Неделя'],['month','Месяц'],['year','Год']];
 const dot=i=>'<b class="dot" style="background:'+colors[i]+'"></b>',categoryName=i=>dot(i)+cats[i],catOptions=cats.map((n,i)=>[i,n]),entryCat=l=>task(l.id)?.cat??l.cat,entryName=l=>task(l.id)?.name||l.name;
 function stats(d){
 let dates=week(d),ts=db.tasks.filter(t=>dates.includes(t.date)),ls=db.logs.filter(l=>dates.includes(l.date)),plan=ts.map(t=>({...t,sec:t.plan*60})),group=arr=>cats.map((_,i)=>sum(arr.filter(l=>entryCat(l)===i).map(l=>l.sec)));
 return {dates,ts,ls,plan,actual:group(ls),expected:group(plan),total:sum(ls.map(l=>l.sec)),budget:sum(plan.map(l=>l.sec))}
+}
+function range(period,d=day){let x=date(d),start,end;if(period==='day')start=end=d;else if(period==='week'){start=week(d)[0];end=week(d)[6]}else if(period==='month'){start=iso(new Date(x.getFullYear(),x.getMonth(),1));end=iso(new Date(x.getFullYear(),x.getMonth()+1,0))}else{start=iso(new Date(x.getFullYear(),0,1));end=iso(new Date(x.getFullYear(),11,31))}return {start,end,dates:[]}}
+function periodLogs(period){let r=range(period);return db.logs.filter(l=>l.date>=r.start&&l.date<=r.end)}
+function periodTasks(period){let r=range(period);return db.tasks.filter(t=>t.date&&t.date>=r.start&&t.date<=r.end)}
+function periodButtons(name,current){return '<div class="periods">'+periods.map(([v,n])=>btn(name+':'+v,n,'',current===v?'active':'')).join('')+'</div>'}
+function overview(){
+ let logs=periodLogs('month'),tot=sum(logs.map(l=>l.sec)),values=cats.map((_,i)=>sum(logs.filter(l=>entryCat(l)===i).map(l=>l.sec))),pct=shares(values),rank=pct.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]);
+ let profile=db.profile,nick=profile.nickname?'@'+profile.nickname:'Профиль не заполнен',name=[profile.firstName,profile.lastName].filter(Boolean).join(' ')||'Твоя персона';
+ let bars=rank.map(([v,i])=>'<div class="category-bar"><div class="row"><span>'+categoryName(i)+'</span><b>'+v+'%</b></div>'+bar(v,colors[i])+'</div>').join('');
+ return '<div class="profile-card"><div class="avatar">'+(profile.avatar?'<img src="'+esc(profile.avatar)+'" alt="">':'<span>◉</span>')+'</div><div><h2>'+esc(name)+'</h2><p>'+esc(nick)+'</p><small>'+esc(profile.hobbies||'Добавь хобби в настройках профиля')+'</small></div></div>'+card('Баланс категорий',btn('profile','Настроить профиль','tune','soft'),'<p>Так видно, какие сферы жизни сейчас занимают больше внимания, а какие ждут своего места.</p>'+bars,'overview-chart');
 }
 function card(title,right,content,cl=''){return '<section class="'+cl+'"><div class="row"><h2>'+title+'</h2>'+right+'</div>'+content+'</section>'}
 function shares(a){let n=sum(a);if(!n)return a.map(()=>0);let r=a.map(v=>100*v/n),b=r.map(Math.floor);r.map((v,i)=>[i,v-b[i]]).sort((a,b)=>b[1]-a[1]).slice(0,100-sum(b)).forEach(([i])=>b[i]++);return b}
@@ -52,6 +63,10 @@ function goalEdit(){
  modal('Баланс недели','<p>Распредели 100% учтённого времени между сферами.</p>'+cats.map((c,i)=>'<label class="goal">'+categoryName(i)+'<input type="number" required name="g'+i+'" min="0" max="100" value="'+db.goals[i]+'">%</label>').join('')+'<strong id="sum">Всего 100%</strong>','Сохранить',v=>{let a=Object.values(v).map(Number);if(sum(a)!==100)return false;db.goals=a});
  $('form').querySelectorAll('input').forEach(el=>el.oninput=()=>{let n=sum([...new FormData($('form')).values()].map(Number));$('sum').textContent='Всего '+n+'%';$('sum').style.color=n===100?'#64eabc':'#ff9bab';$('form').querySelector('.primary').disabled=n!==100})
 }
+function profileEdit(){
+ let p=db.profile;
+ modal('Настройки профиля',field('avatar','Ссылка на иконку или аватар','url',p.avatar,'placeholder="https://..."')+field('firstName','Имя','text',p.firstName,'maxlength="60"')+field('lastName','Фамилия','text',p.lastName,'maxlength="60"')+field('nickname','Никнейм','text',p.nickname,'maxlength="60"')+'<label>Хобби<textarea name="hobbies" rows="3" placeholder="Музыка, спорт, чтение">'+esc(p.hobbies)+'</textarea></label>','Сохранить',v=>{db.profile={avatar:v.avatar.trim(),firstName:v.firstName.trim(),lastName:v.lastName.trim(),nickname:v.nickname.trim(),hobbies:v.hobbies.trim()}})
+}
 function elapsed(t){return t.sec+(t.since?Math.max(0,Math.floor((Date.now()-t.since)/1000)):0)}
 function record(t,n){if(n>0)db.logs.push({key:uid(),id:t.id,sec:n,date:t.date})}
 function finish(auto=false){let t=db.timer;if(!t)return;let n=elapsed(t);record(t,t.limit?Math.min(n,t.limit):n);db.timer=null;save();render();toast(auto?'Фокус завершён · '+dur(t.limit)+' сохранено. Нажми, чтобы скрыть.':n?'Время записано':'Таймер остановлен',auto)}
@@ -70,14 +85,15 @@ function start(id){
 }
 const priorities=['Обычный','Средний','Высокий'],progress=t=>t.done?100:t.progress||0;
 function edit(id){
- let t=task(id)||{name:'',date:filter==='later'?'':day,start:'',cat:0,plan:30};
+ let t=task(id)||{name:'',date:filter==='later'?'':day,start:'',deadline:'',period:taskPeriod,cat:0,plan:30,parentId:''};
  modal(id?'Редактировать задачу':'Новая задача',field('name','Задача','text',t.name,'required maxlength="160" pattern=".*\\S.*"')+
- '<div class="pair">'+select('cat','Сфера',catOptions,t.cat)+select('priority','Приоритет',priorities.map((n,i)=>[i,n]),t.priority||0)+field('date','Дата · можно без даты','date',t.date)+field('start','Начало','time',t.start)+field('plan','План, мин','number',t.plan,'min="0" max="100000" required')+field('progress','Готовность, %','number',progress(t),'min="0" max="100" required')+'</div>'+
+ '<div class="pair">'+select('cat','Сфера',catOptions,t.cat)+select('priority','Приоритет',priorities.map((n,i)=>[i,n]),t.priority||0)+select('period','Период',periods,t.period)+field('date','Дата начала','date',t.date)+field('deadline','Дедлайн','date',t.deadline)+field('start','Начало','time',t.start)+field('plan','План, мин','number',t.plan,'min="0" max="100000" required')+field('progress','Готовность, %','number',progress(t),'min="0" max="100" required')+'</div>'+
+ '<div class="pair">'+select('parentId','Вложить в',[['','Крупная задача / без родителя'],...db.tasks.filter(x=>x.id!==id).map(x=>[x.id,x.name])],t.parentId)+'</div>'+
  '<label>Заметка<textarea name="desc" rows="2">'+esc(t.desc)+'</textarea></label>'+(!id?field('actual','Уже потрачено, мин','number',0,'min="0" max="1440"'):''),
  'Сохранить',v=>{
- Object.assign(t,{name:v.name.trim(),cat:+v.cat,priority:+v.priority,date:v.date,start:v.start,plan:+v.plan,done:+v.progress===100,progress:+v.progress,desc:v.desc});
+ Object.assign(t,{name:v.name.trim(),cat:+v.cat,priority:+v.priority,period:v.period,date:v.date,deadline:v.deadline,start:v.start,plan:+v.plan,done:+v.progress===100,progress:+v.progress,parentId:v.parentId,desc:v.desc});
  if(!id){t.id=uid();db.tasks.push(t);if(+v.actual)record({id:t.id,date:t.date||today()},60*v.actual)}
- day=t.date||today();filter=t.date?'day':'later';view='home';mode='';query='';category=-1
+ day=t.date||today();filter=t.date?'day':'later';taskPeriod=t.period||'day';view='tasks';mode='';query='';category=-1
  },id?btn('del:'+id,'Удалить','','danger'):'')
 }
 function logEdit(id,key){
@@ -91,38 +107,35 @@ function logEdit(id,key){
 }
 function row(t){
  let n=spent(t.id),p=percent(n,t.plan*60),pr=progress(t),id=t.id;
- return '<article class="'+(t.done?'done':'')+'">'+btn('done:'+id,'',t.done?'check':'','box',t.done?'Вернуть в работу':'Завершить')+
+ return '<article class="'+(t.done?'done ':'')+(t.parentId?'nested':'')+'">'+btn('done:'+id,'',t.done?'check':'','box',t.done?'Вернуть в работу':'Завершить')+
  '<div class="task"><div class="title">'+btn('star:'+id,t.star?'★':'☆','',t.star?'star on':'star','Важная задача')+btn('edit:'+id,esc(t.name),'','name',t.desc||'Редактировать')+'</div><small>'+categoryName(t.cat)+(filter!=='day'&&t.date?' · '+fmt(t.date):'')+(t.start?' · '+t.start:'')+(t.priority?' · '+priorities[t.priority]:'')+'</small>'+
  '<div class="pair meters"><div><small>Готово '+pr+'%</small>'+bar(pr,colors[0])+'</div><div><small>'+dur(n)+' / '+(t.plan?dur(t.plan*60)+' · '+p+'%':'без плана')+'</small>'+bar(p,colors[1])+'</div></div></div><div class="tools">'+
  (filter==='late'?btn('move:'+id,'Сегодня','','soft','Перенести на сегодня'):'')+btn('edit:'+id,'','edit','icon','Изменить задачу')+btn('add:'+id,'','time','icon','Записать время')+btn('start:'+id,'','play','round','Запустить таймер')+'</div></article>'
 }
 let order='time';
 function tasks(s){
- let overdue=t=>t.date&&t.date<today()&&!t.done;
- let list=db.tasks.filter(t=>filter==='day'?t.date===day:filter==='week'?s.dates.includes(t.date):filter==='late'?overdue(t):!t.date);
+ let r=range(taskPeriod),overdue=t=>t.deadline&&t.deadline<today()&&!t.done;
+ let list=db.tasks.filter(t=>taskPeriod==='day'?t.date===day:taskPeriod==='week'?t.date&&t.date>=r.start&&t.date<=r.end:taskPeriod==='month'||taskPeriod==='year'?t.date&&t.date>=r.start&&t.date<=r.end:!t.date);
  list.sort((a,b)=>Number(!!a.done)-Number(!!b.done)||Number(!!b.star)-Number(!!a.star)||(order==='priority'?(b.priority||0)-(a.priority||0):0)||(a.date+(a.start||'99')).localeCompare(b.date+(b.start||'99')));
- let tabs=[['day','День'],['week','Неделя'],['late','Просрочено · '+db.tasks.filter(overdue).length],['later','Без даты']];
- return card('Задачи <em>'+list.filter(t=>t.done).length+' / '+list.length+'</em>',btn('new','Задача','plus','primary'),'<div class="tabs">'+tabs.map(([v,n])=>btn('filter:'+v,n,'',filter===v?'active':'')).join('')+'</div>'+
- (filter==='day'?'<div class="datebar">'+s.dates.map((d,i)=>btn('date:'+d,days[i]+' <b>'+Number(d.slice(8))+'</b>','',d===day?'picked':'',fmt(d))).join('')+'</div>':'')+
- '<div class="row sort"><small>'+(filter==='day'?(day===today()?'Сегодня, ':'')+fmt(day):'По задачам')+'</small>'+btn('sort',order==='time'?'По времени':'По приоритету','tune','icon','Изменить сортировку')+'</div>'+
+ return card('Основные задачи <em>'+list.filter(t=>t.done).length+' / '+list.length+'</em>',btn('new','Задача','plus','primary'),periodButtons('taskPeriod',taskPeriod)+
+ (taskPeriod==='day'?'<div class="datebar">'+s.dates.map((d,i)=>btn('date:'+d,days[i]+' <b>'+Number(d.slice(8))+'</b>','',d===day?'picked':'',fmt(d))).join('')+'</div>':'')+
+ '<div class="row sort"><small>'+(taskPeriod==='day'?(day===today()?'Сегодня, ':'')+fmt(day):'Задачи за '+periods.find(p=>p[0]===taskPeriod)[1].toLowerCase())+'</small>'+btn('sort',order==='time'?'По времени':'По приоритету','tune','icon','Изменить сортировку')+'</div>'+
  (list.map(row).join('')||'<p class="empty">Здесь пока нет задач</p>'),'tasks')
 }
 function analytics(s){
- let prev=stats(shift(day,-7)),diff=s.total-prev.total;
- let rank=db.tasks.map(t=>[t,sum(s.ls.filter(l=>l.id===t.id).map(l=>l.sec))]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
- let top=rank.map(([t,n])=>'<div class="scale"><div class="row"><span>'+esc(t.name)+'</span><b>'+dur(n)+' · '+percent(n,s.total)+'%</b></div>'+bar(percent(n,s.total),colors[t.cat])+'</div>').join('');
- let heat=Array.from({length:84},(_,i)=>{let d=shift(s.dates[6],i-83),n=sum(db.logs.filter(l=>l.date===d).map(l=>l.sec));return '<button data-act="date:'+d+'" title="'+fmt(d)+' · '+dur(n)+'" style="background:'+(n?'rgba(154,118,255,'+Math.min(1,.22+n/25200)+')':'#272832')+'"></button>'}).join('');
- return '<div class="grid">'+card('Время по задачам','',top||'<p>Запиши время, чтобы увидеть рейтинг.</p>')+card('Активность за 12 недель','', '<p>Каждый столбец начинается с понедельника. Чем ярче день, тем больше записано времени.</p><div class="heat">'+heat+'</div><p>Предыдущая неделя · '+dur(prev.total)+'<br>Изменение · '+(diff<0?'−':'+')+dur(Math.abs(diff))+'</p>')+'</div>'
+ let logs=periodLogs(analyticsPeriod),total=sum(logs.map(l=>l.sec)),values=cats.map((_,i)=>sum(logs.filter(l=>entryCat(l)===i).map(l=>l.sec))),pct=shares(values),rank=pct.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]);
+ let bars=rank.map(([v,i])=>'<div class="scale"><div class="row"><span>'+categoryName(i)+'</span><b>'+v+'%</b></div>'+bar(v,colors[i])+'</div>').join('');
+ return periodButtons('analyticsPeriod',analyticsPeriod)+ '<div class="grid">'+card('Категории за период','',bars||'<p>Запиши время, чтобы увидеть категории.</p>')+card('Задачи за период','',db.tasks.filter(t=>{let r=range(analyticsPeriod);return t.date&&t.date>=r.start&&t.date<=r.end}).sort((a,b)=>spent(b.id)-spent(a.id)).slice(0,8).map(t=>'<div class="scale"><div class="row"><span>'+esc(t.name)+'</span><b>'+percent(spent(t.id),total)+'%</b></div>'+bar(percent(spent(t.id),total),colors[t.cat])+'</div>').join('')||'<p>Задач за этот период пока нет.</p>')+'</div>'
 }
 function journal(s){
  return card('Журнал времени',btn('add','Запись','plus','primary'),s.ls.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)).map(l=>'<article><div class="task">'+esc(entryName(l))+'<small>'+categoryName(entryCat(l))+' · '+fmt(l.date)+'</small></div><b>'+dur(l.sec)+'</b>'+btn('log:'+l.key,'','edit','icon','Редактировать запись')+'</article>').join('')||'<p>Записей за эту неделю пока нет. Запусти таймер или запиши время вручную.</p>')
 }
 function render(){
  let s=stats(day),a=s.dates[0],z=s.dates[6];
- $('nav').innerHTML=[['home','Обзор','home'],['stats','Аналитика','chart'],['journal','Журнал','list']].map(([v,n,i])=>btn('view:'+v,n,i,view===v?'active':'')).join('');
- $('actions').innerHTML=btn('data','','save','icon','Резервная копия и импорт')+btn('add','Записать время','time','soft');
- $('main').innerHTML='<div class="row heading"><h1>'+({home:'Моя неделя',stats:'Аналитика',journal:'Журнал'})[view]+'</h1><div class="calendar">'+btn('today','Сегодня','','soft')+btn('prev','','left','icon','Предыдущая неделя')+'<label title="Выбрать дату">'+fmt(a,{day:'numeric',month:'short'})+' – '+fmt(z,{day:'numeric',month:'short',year:'numeric'})+'<input id="pick" type="date" value="'+day+'"></label>'+btn('next','','right','icon','Следующая неделя')+'</div></div>'+
- (view==='journal'?journal(s):'<div class="grid top">'+ring(s)+chart(s)+'</div>'+(view==='home'?'<div class="grid lower">'+tasks(s)+balance(s)+'</div>':analytics(s)+balance(s)));
+ $('nav').innerHTML=[['overview','Обзор персоны','home'],['tasks','Основные задачи','list'],['analytics','Аналитика','chart']].map(([v,n,i])=>btn('view:'+v,n,i,view===v?'active':'')).join('');
+ $('actions').innerHTML=btn('profile','Настройки профиля','tune','soft')+btn('new','Задача','plus','primary')+btn('data','','save','icon','Резервная копия и импорт');
+ $('main').innerHTML='<div class="row heading"><h1>'+({overview:'Обзор персоны',tasks:'Основные задачи',analytics:'Аналитика'})[view]+'</h1><div class="calendar">'+btn('today','Сегодня','','soft')+btn('prev','','left','icon','Предыдущий период')+'<label title="Выбрать дату">'+fmt(a,{day:'numeric',month:'short'})+' – '+fmt(z,{day:'numeric',month:'short',year:'numeric'})+'<input id="pick" type="date" value="'+day+'"></label>'+btn('next','','right','icon','Следующий период')+'</div></div>'+
+ (view==='overview'?overview():view==='tasks'?tasks(s):analytics(s));
  $('pick').onchange=e=>{if(e.target.value){day=e.target.value;filter='day';mode='';render()}};
  tick()
 }
@@ -149,6 +162,7 @@ document.addEventListener('click',e=>{
  case 'add':return logEdit(id);
  case 'log':return logEdit(null,id);
  case 'goals':return goalEdit();
+ case 'profile':return profileEdit();
  case 'start':return start(id);
  case 'data':return backup();
  case 'download':{
@@ -160,8 +174,10 @@ document.addEventListener('click',e=>{
  case 'stop':return finish();
  case 'view':view=id;break;
  case 'prev':case 'next':day=shift(day,action==='next'?7:-7);mode='';break;
- case 'today':case 'date':day=id||today();view='home';filter='day';mode='';break;
+ case 'today':case 'date':day=id||today();view='tasks';taskPeriod='day';filter='day';mode='';break;
  case 'filter':filter=id;break;
+ case 'taskPeriod':taskPeriod=id;filter=id;break;
+ case 'analyticsPeriod':analyticsPeriod=id;break;
  case 'real':case 'plan':mode=action;break;
  case 'sort':order=order==='time'?'priority':'time';break;
  case 'star':t.star=!t.star;break;
@@ -175,6 +191,4 @@ document.addEventListener('click',e=>{
 });
 window.addEventListener('storage',e=>{if(e.key===key&&e.newValue){db=JSON.parse(e.newValue);$('modal').close();render()}});
 render();setInterval(tick,500);
-
-
 
