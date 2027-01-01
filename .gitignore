@@ -1,0 +1,11 @@
+*
+!.gitignore
+!README.md
+!CHANGELOG.md
+!index.html
+!style.css
+!app.js
+!Pulse.cs
+!Pulse.ico
+!build.ps1
+!tests.cjs
