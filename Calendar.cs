@@ -116,7 +116,7 @@ sealed class CalendarClient {
         string page="";
         do{
             var data=await Request(route+"?singleEvents=true&orderBy=startTime&maxResults=250&timeMin="+E(Stamp(from))+"&timeMax="+E(Stamp(from.AddDays(7)))+"&fields="+E("nextPageToken,items(id,summary,start,end,etag)")+(page==""?"":"&pageToken="+E(page)));
-            if(data.ContainsKey("items"))foreach(Map item in (object[])data["items"])list.Add(Event(item));
+            if(data.ContainsKey("items"))foreach(Map item in (System.Collections.IEnumerable)data["items"])list.Add(Event(item));
             page=Get(data,"nextPageToken");
         }while(page!="");
         return list;
@@ -142,7 +142,7 @@ sealed class CalendarClient {
                 }
             }
         }catch(ApplicationException ex){output["error"]=ex.Message;}
-        catch(Exception){output["error"]="Не удалось выполнить запрос. Проверь интернет, настройки Google и повтори попытку.";}
+        catch(Exception ex){output["error"]="Ошибка загрузки ("+ex.GetType().Name+"). Обнови календарь.";}
         finally{busy=false;}
         output["connected"]=account.ContainsKey("refresh");
         return json.Serialize(output);
